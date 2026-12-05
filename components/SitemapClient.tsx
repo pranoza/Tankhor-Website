@@ -233,6 +233,13 @@ export default function SitemapClient() {
           changeFreq: 'ماهانه',
           priority: '0.70',
         },
+        {
+          title: 'بلاگ تخصصی تنخور (مقالات مدیریت و حسابداری پوشاک)',
+          url: '/blog',
+          desc: 'مجموعه مقالات آموزشی انبارداری رنگ و سایز، حسابداری بوتیک و مزون و رشد فروش پوشاک.',
+          changeFreq: 'روزانه',
+          priority: '0.90',
+        },
       ];
 
   const sourceFeatures = isEn ? featuresListEn : featuresList;

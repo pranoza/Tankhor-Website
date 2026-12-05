@@ -126,6 +126,13 @@ export default function Footer() {
                   </li>
                 );
               })}
+              {!isEn && (
+                <li>
+                  <Link href="/blog" className="text-neutral-400 hover:text-white transition-colors">
+                    بلاگ و راهنمای تخصصی
+                  </Link>
+                </li>
+              )}
             </ul>
           </div>
 

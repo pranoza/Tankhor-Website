@@ -337,6 +337,20 @@ export default function Navbar() {
               >
                 {language === 'fa' ? 'تن‌خور پرو' : 'Tankhor Pro'}
               </Link>
+
+              {/* 5. Persian Blog (FA only) */}
+              {!isEn && (
+                <Link
+                  href="/blog"
+                  className={`transition-colors whitespace-nowrap hover:text-neutral-900 dark:hover:text-white ${
+                    pathname.startsWith('/blog')
+                      ? 'text-teal-600 dark:text-teal-400 font-semibold'
+                      : 'text-neutral-600 dark:text-neutral-400'
+                  }`}
+                >
+                  بلاگ
+                </Link>
+              )}
             </nav>
 
             {/* Right Action Buttons */}
@@ -496,6 +510,21 @@ export default function Navbar() {
               >
                 {language === 'fa' ? 'تن‌خور پرو' : 'Tankhor Pro'}
               </Link>
+
+              {/* Persian Blog (FA only) */}
+              {!isEn && (
+                <Link
+                  href="/blog"
+                  onClick={() => setIsMobileMenuOpen(false)}
+                  className={`px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+                    pathname.startsWith('/blog')
+                      ? 'text-teal-600 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/40 font-semibold'
+                      : 'text-neutral-800 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                  }`}
+                >
+                  بلاگ تخصصی تنخور
+                </Link>
+              )}
 
               <hr className="border-neutral-200 dark:border-neutral-800 my-2" />
               <div className="flex flex-col gap-2">

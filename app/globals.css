@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@plugin "@tailwindcss/typography";
 
 @variant dark (&:where(.dark, .dark *));
 
@@ -147,5 +148,46 @@ html[lang="en"],
 [dir="ltr"] textarea {
   font-family: var(--font-jakarta), system-ui, -apple-system, sans-serif !important;
 }
+
+/* Editorial RTL Prose Refinements for Persian Blog */
+.tankhor-prose h2,
+.tankhor-prose h3,
+.tankhor-prose h4 {
+  scroll-margin-top: 7.5rem;
+  text-wrap: balance;
+}
+
+.tankhor-prose blockquote {
+  border-inline-start: 0 !important;
+  border: 1px solid rgba(20, 184, 166, 0.25);
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem;
+  background-color: rgba(20, 184, 166, 0.04);
+  font-style: normal;
+}
+
+.dark .tankhor-prose blockquote {
+  background-color: rgba(20, 184, 166, 0.07);
+  border-color: rgba(20, 184, 166, 0.28);
+}
+
+.tankhor-prose img {
+  border-radius: 0.75rem;
+  border: 1px solid rgba(163, 163, 163, 0.2);
+}
+
+.tankhor-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.tankhor-prose th,
+.tankhor-prose td {
+  text-align: right;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid rgba(163, 163, 163, 0.2);
+}
+
 
 

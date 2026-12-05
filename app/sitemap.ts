@@ -1,8 +1,14 @@
 import type { MetadataRoute } from 'next';
 import { featuresList } from '@/data/featuresData';
+import {
+  getAllPublishedBlogSlugsForSitemap,
+  getBlogCategories,
+} from '@/lib/directus';
 
-export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://tankhor.com';
+export const revalidate = 300;
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://tankhor.com').replace(/\/$/, '');
   const now = new Date();
 
   // 7 Static Page Pairs (Persian & English)
@@ -72,5 +78,45 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
   }));
 
-  return [...staticRoutesFa, ...staticRoutesEn, ...featureRoutesFa, ...featureRoutesEn];
+  // Persian-only Blog Routes from Directus (No English blog routes)
+  const [blogPosts, blogCategories] = await Promise.all([
+    getAllPublishedBlogSlugsForSitemap(),
+    getBlogCategories(),
+  ]);
+
+  const blogIndexRoute: MetadataRoute.Sitemap = [
+    {
+      url: `${baseUrl}/blog`,
+      lastModified: now,
+      changeFrequency: 'daily' as const,
+      priority: 0.9,
+    },
+  ];
+
+  const blogCategoryRoutes: MetadataRoute.Sitemap = blogCategories.map((cat) => ({
+    url: `${baseUrl}/blog/category/${cat.slug}`,
+    lastModified: now,
+    changeFrequency: 'weekly' as const,
+    priority: 0.75,
+  }));
+
+  const blogPostRoutes: MetadataRoute.Sitemap = blogPosts.map((post) => {
+    const modDate = post.updatedAt || post.publishedAt;
+    return {
+      url: `${baseUrl}/blog/${post.slug}`,
+      lastModified: modDate ? new Date(modDate) : now,
+      changeFrequency: 'weekly' as const,
+      priority: 0.8,
+    };
+  });
+
+  return [
+    ...staticRoutesFa,
+    ...staticRoutesEn,
+    ...featureRoutesFa,
+    ...featureRoutesEn,
+    ...blogIndexRoute,
+    ...blogCategoryRoutes,
+    ...blogPostRoutes,
+  ];
 }

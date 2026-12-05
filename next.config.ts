@@ -1,5 +1,31 @@
 import type {NextConfig} from 'next';
 
+const directusHostname = (() => {
+  try {
+    return process.env.DIRECTUS_URL ? new URL(process.env.DIRECTUS_URL).hostname : null;
+  } catch {
+    return null;
+  }
+})();
+
+const remotePatterns: NonNullable<NextConfig['images']>['remotePatterns'] = [
+  {
+    protocol: 'https',
+    hostname: 'api.tankhor.com',
+    port: '',
+    pathname: '/assets/**',
+  },
+];
+
+if (directusHostname && directusHostname !== 'api.tankhor.com') {
+  remotePatterns.push({
+    protocol: 'https',
+    hostname: directusHostname,
+    port: '',
+    pathname: '/assets/**',
+  });
+}
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   eslint: {
@@ -9,7 +35,7 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: false,
   },
   images: {
-    remotePatterns: [],
+    remotePatterns,
   },
   output: 'standalone',
   transpilePackages: ['motion'],

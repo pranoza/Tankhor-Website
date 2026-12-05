@@ -80,6 +80,10 @@ export function LanguageAndThemeProvider({ children }: { children: React.ReactNo
   // Navigate to corresponding language route
   const setLanguage = (targetLang: Language) => {
     if (targetLang === 'en' && !isEnRoute) {
+      if (pathname.startsWith('/blog')) {
+        router.push('/en');
+        return;
+      }
       const target = pathname === '/' ? '/en' : `/en${pathname}`;
       router.push(target);
     } else if (targetLang === 'fa' && isEnRoute) {
@@ -93,6 +97,10 @@ export function LanguageAndThemeProvider({ children }: { children: React.ReactNo
       const target = pathname.replace(/^\/en/, '') || '/';
       router.push(target);
     } else {
+      if (pathname.startsWith('/blog')) {
+        router.push('/en');
+        return;
+      }
       const target = pathname === '/' ? '/en' : `/en${pathname}`;
       router.push(target);
     }
