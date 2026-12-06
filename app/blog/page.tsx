@@ -5,21 +5,11 @@ import { getBlogCategories, getPublishedBlogPosts } from '@/lib/directus';
 
 export const revalidate = 300;
 
-interface BlogPageProps {
-  searchParams: Promise<{ page?: string; q?: string }>;
-}
-
-export async function generateMetadata({ searchParams }: BlogPageProps): Promise<Metadata> {
-  const { page: rawPage, q } = await searchParams;
-  const page = Math.max(1, Number(rawPage) || 1);
+export function generateMetadata(): Metadata {
   const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://tankhor.com').replace(/\/$/, '');
-  const canonicalUrl = page > 1 ? `${siteUrl}/blog?page=${page}` : `${siteUrl}/blog`;
+  const canonicalUrl = `${siteUrl}/blog`;
 
-  const title =
-    page > 1
-      ? `بلاگ تخصصی مدیریت و حسابداری پوشاک - صفحه ${page} | تنخور`
-      : 'بلاگ تخصصی مدیریت، حسابداری و انبارداری پوشاک | تنخور';
-
+  const title = 'بلاگ تخصصی مدیریت، حسابداری و انبارداری پوشاک | تنخور';
   const description =
     'مقالات کاربردی درباره انبارداری ماتریسی رنگ و سایز، حسابداری بوتیک و مزون، مدیریت تولیدی لباس، قیمت‌گذاری پوشاک و افزایش فروش آنلاین‌شاپ.';
 
@@ -34,7 +24,7 @@ export async function generateMetadata({ searchParams }: BlogPageProps): Promise
       'نرم افزار حسابداری مزون',
       'مدیریت رنگ و سایز پوشاک',
     ],
-    robots: q ? { index: false, follow: true } : { index: true, follow: true },
+    robots: { index: true, follow: true },
     alternates: {
       canonical: canonicalUrl,
     },
@@ -54,16 +44,11 @@ export async function generateMetadata({ searchParams }: BlogPageProps): Promise
   };
 }
 
-export default async function BlogPage({ searchParams }: BlogPageProps) {
-  const { page: rawPage, q } = await searchParams;
-  const currentPage = Math.max(1, Number(rawPage) || 1);
-  const searchQuery = q?.trim() || '';
-
+export default async function BlogPage() {
   const [postsResult, categories] = await Promise.all([
     getPublishedBlogPosts({
-      page: currentPage,
-      limit: 10,
-      searchQuery,
+      page: 1,
+      limit: 50,
     }),
     getBlogCategories(),
   ]);
@@ -122,10 +107,7 @@ export default async function BlogPage({ searchParams }: BlogPageProps) {
       <BlogIndexView
         posts={postsResult.posts}
         categories={categories}
-        currentPage={postsResult.page}
-        totalPages={postsResult.totalPages}
         total={postsResult.total}
-        searchQuery={searchQuery}
       />
     </>
   );

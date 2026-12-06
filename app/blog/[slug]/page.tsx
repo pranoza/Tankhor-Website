@@ -20,6 +20,7 @@ import {
   getRelatedBlogPosts,
 } from '@/lib/directus';
 import { processArticleHtml } from '@/lib/htmlProcessor';
+import { getBlogAssetProxyPath } from '@/lib/blogUtils';
 import { featuresList, getFeatureBySlug, type FeatureDetail } from '@/data/featuresData';
 
 export const revalidate = 300;
@@ -120,16 +121,13 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
 
   const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://tankhor.com').replace(/\/$/, '');
   const articleUrl = `${siteUrl}/blog/${post.slug}`;
-  const coverUrl = getDirectusAssetUrl(post.cover_image, {
-    width: 1400,
+  const coverPublicUrl = getDirectusAssetUrl(post.cover_image, {
+    width: 1200,
     quality: 85,
     format: 'webp',
   });
-  const authorAvatarUrl = getDirectusAssetUrl(post.author?.avatar, {
-    width: 160,
-    quality: 80,
-    format: 'webp',
-  });
+  const coverUrl = getBlogAssetProxyPath(post.cover_image);
+  const authorAvatarUrl = getBlogAssetProxyPath(post.author?.avatar);
 
   const { html: sanitizedHtml, headings, wordCount, estimatedMinutes } = processArticleHtml(
     post.content,
@@ -165,7 +163,7 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
     '@type': 'BlogPosting',
     headline: post.title,
     description: post.seo_description || post.excerpt,
-    image: coverUrl ? [coverUrl] : [`${siteUrl}/logo-dark.png`],
+    image: coverPublicUrl ? [coverPublicUrl] : [`${siteUrl}/logo-dark.png`],
     datePublished: post.published_at,
     dateModified: post.date_updated || post.published_at,
     wordCount,

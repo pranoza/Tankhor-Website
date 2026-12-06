@@ -13,7 +13,14 @@ export const dynamicParams = true;
 
 interface CategoryPageProps {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ page?: string; q?: string }>;
+}
+
+function safeDecodeSlug(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
 }
 
 export async function generateStaticParams() {
@@ -21,12 +28,9 @@ export async function generateStaticParams() {
   return categories.map((cat) => ({ slug: cat.slug }));
 }
 
-export async function generateMetadata({
-  params,
-  searchParams,
-}: CategoryPageProps): Promise<Metadata> {
-  const { slug } = await params;
-  const { page: rawPage, q } = await searchParams;
+export async function generateMetadata({ params }: CategoryPageProps): Promise<Metadata> {
+  const { slug: rawSlug } = await params;
+  const slug = safeDecodeSlug(rawSlug);
   const category = await getBlogCategoryBySlug(slug);
 
   if (!category) {
@@ -35,10 +39,8 @@ export async function generateMetadata({
     };
   }
 
-  const page = Math.max(1, Number(rawPage) || 1);
   const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://tankhor.com').replace(/\/$/, '');
-  const baseCanonical = `${siteUrl}/blog/category/${category.slug}`;
-  const canonicalUrl = page > 1 ? `${baseCanonical}?page=${page}` : baseCanonical;
+  const canonicalUrl = `${siteUrl}/blog/category/${category.slug}`;
 
   const title = category.seo_title || `${category.name} | بلاگ تخصصی تنخور`;
   const description =
@@ -49,7 +51,7 @@ export async function generateMetadata({
   return {
     title,
     description,
-    robots: q ? { index: false, follow: true } : { index: true, follow: true },
+    robots: { index: true, follow: true },
     alternates: {
       canonical: canonicalUrl,
     },
@@ -69,20 +71,17 @@ export async function generateMetadata({
   };
 }
 
-export default async function BlogCategoryPage({ params, searchParams }: CategoryPageProps) {
-  const { slug } = await params;
-  const { page: rawPage, q } = await searchParams;
-  const currentPage = Math.max(1, Number(rawPage) || 1);
-  const searchQuery = q?.trim() || '';
+export default async function BlogCategoryPage({ params }: CategoryPageProps) {
+  const { slug: rawSlug } = await params;
+  const slug = safeDecodeSlug(rawSlug);
 
   const [category, categories, postsResult] = await Promise.all([
     getBlogCategoryBySlug(slug),
     getBlogCategories(),
     getPublishedBlogPosts({
-      page: currentPage,
-      limit: 9,
+      page: 1,
+      limit: 50,
       categorySlug: slug,
-      searchQuery,
     }),
   ]);
 
@@ -141,11 +140,8 @@ export default async function BlogCategoryPage({ params, searchParams }: Categor
       <BlogIndexView
         posts={postsResult.posts}
         categories={categories}
-        currentPage={postsResult.page}
-        totalPages={postsResult.totalPages}
         total={postsResult.total}
         activeCategory={category}
-        searchQuery={searchQuery}
       />
     </>
   );

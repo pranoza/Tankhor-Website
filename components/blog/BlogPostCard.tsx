@@ -2,7 +2,7 @@ import React from 'react';
 import Link from 'next/link';
 import { ChevronLeft } from 'lucide-react';
 import type { BlogPost } from '@/lib/blogTypes';
-import { formatPersianDate, getDirectusAssetUrl } from '@/lib/directus';
+import { formatPersianDate, getBlogAssetProxyPath } from '@/lib/blogUtils';
 import BlogCoverImage from './BlogCoverImage';
 
 interface BlogPostCardProps {
@@ -11,11 +11,7 @@ interface BlogPostCardProps {
 }
 
 export default function BlogPostCard({ post, featured = false }: BlogPostCardProps) {
-  const coverUrl = getDirectusAssetUrl(post.cover_image, {
-    width: featured ? 1200 : 720,
-    quality: 82,
-    format: 'webp',
-  });
+  const coverUrl = getBlogAssetProxyPath(post.cover_image);
   const formattedDate = formatPersianDate(post.published_at);
   const readingMinutes = post.reading_time_minutes || 4;
   const categoryName = post.category?.name || 'مدیریت پوشاک';
@@ -33,7 +29,6 @@ export default function BlogPostCard({ post, featured = false }: BlogPostCardPro
               alt={post.cover_image_alt || post.title}
               title={post.title}
               categoryName={categoryName}
-              priority
               sizes="(max-width: 1024px) 100vw, 60vw"
             />
           </div>

@@ -62,7 +62,7 @@ async function directusFetch<T>(
 
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 7000);
+    const timeoutId = setTimeout(() => controller.abort(), 4500);
 
     const res = await fetch(`${baseUrl}${path}`, {
       headers,

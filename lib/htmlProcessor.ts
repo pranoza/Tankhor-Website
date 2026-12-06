@@ -81,6 +81,10 @@ function sanitizeUrl(rawUrl: string, directusBaseUrl: string): string | null {
   }
 
   if (trimmed.startsWith('/assets/')) {
+    const idPart = trimmed.replace('/assets/', '').split('?')[0];
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idPart)) {
+      return `/api/cms-asset/${encodeURIComponent(idPart)}`;
+    }
     return `${directusBaseUrl.replace(/\/$/, '')}${trimmed}`;
   }
 
