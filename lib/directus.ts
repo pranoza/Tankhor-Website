@@ -76,53 +76,23 @@ async function directusFetch<T>(
     clearTimeout(timeoutId);
 
     if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      console.error(`[Directus] GET ${path} failed with ${res.status}: ${errText.slice(0, 300)}`);
       return null;
     }
 
     const json = await res.json();
     return (json?.data ?? null) as T | null;
-  } catch {
+  } catch (err) {
+    console.error(`[Directus] GET ${path} error:`, err instanceof Error ? err.message : String(err));
     return null;
   }
 }
 
-const POST_LIST_FIELDS = [
-  'id',
-  'status',
-  'slug',
-  'title',
-  'excerpt',
-  'cover_image.id',
-  'cover_image.width',
-  'cover_image.height',
-  'cover_image_alt',
-  'published_at',
-  'date_updated',
-  'reading_time_minutes',
-  'is_featured',
-  'tags',
-  'focus_keyword',
-  'noindex',
-  'category.id',
-  'category.slug',
-  'category.name',
-  'author.id',
-  'author.name',
-  'author.role',
-  'author.avatar.id',
-].join(',');
-
-const POST_DETAIL_FIELDS = [
-  POST_LIST_FIELDS,
-  'content',
-  'related_feature_slugs',
-  'faqs',
-  'seo_title',
-  'seo_description',
-  'canonical_url',
-  'author.bio',
-  'author.slug',
-].join(',');
+// Use wildcard field selection so missing or restricted optional fields (e.g. cover_image_alt)
+// never cause Directus to reject the entire request with 403 FORBIDDEN.
+const POST_LIST_FIELDS = '*,category.*,author.*';
+const POST_DETAIL_FIELDS = '*,category.*,author.*';
 
 export interface GetBlogPostsParams {
   page?: number;
@@ -183,6 +153,8 @@ export async function getPublishedBlogPosts(
     clearTimeout(timeoutId);
 
     if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      console.error(`[Directus] GET /items/blog_posts failed with ${res.status}: ${errText.slice(0, 300)}`);
       return { posts: [], total: 0, page, limit, totalPages: 1 };
     }
 
@@ -192,7 +164,8 @@ export async function getPublishedBlogPosts(
     const totalPages = Math.max(1, Math.ceil(total / limit));
 
     return { posts, total, page, limit, totalPages };
-  } catch {
+  } catch (err) {
+    console.error('[Directus] GET /items/blog_posts error:', err instanceof Error ? err.message : String(err));
     return { posts: [], total: 0, page, limit, totalPages: 1 };
   }
 }
@@ -274,7 +247,7 @@ export async function getRelatedBlogPosts(
 
 export async function getBlogCategories(): Promise<BlogCategory[]> {
   const query = new URLSearchParams();
-  query.set('fields', 'id,slug,name,description,seo_title,seo_description,sort');
+  query.set('fields', '*');
   query.set('sort', 'sort,name');
   query.set('limit', '50');
 
@@ -289,7 +262,7 @@ export async function getBlogCategories(): Promise<BlogCategory[]> {
 export async function getBlogCategoryBySlug(slug: string): Promise<BlogCategory | null> {
   if (!slug) return null;
   const query = new URLSearchParams();
-  query.set('fields', 'id,slug,name,description,seo_title,seo_description,sort');
+  query.set('fields', '*');
   query.set('filter[slug][_eq]', slug);
   query.set('limit', '1');
 
@@ -308,7 +281,7 @@ export async function getBlogCategoryBySlug(slug: string): Promise<BlogCategory 
 export async function getBlogRedirectByOldSlug(oldSlug: string): Promise<BlogRedirect | null> {
   if (!oldSlug) return null;
   const query = new URLSearchParams();
-  query.set('fields', 'id,old_slug,new_slug,status_code');
+  query.set('fields', '*');
   query.set('filter[old_slug][_eq]', oldSlug);
   query.set('limit', '1');
 
@@ -333,15 +306,23 @@ export async function getAllPublishedBlogSlugsForSitemap(): Promise<
   query.set('sort', '-published_at');
   query.set('limit', '1000');
 
-  const data = await directusFetch<Array<{ slug: string; date_updated?: string | null; published_at?: string | null; noindex?: boolean | null }>>(
-    `/items/blog_posts?${query.toString()}`,
-    {
-      revalidate: 300,
-      tags: ['blog', 'blog-posts'],
-    }
-  );
+  const data = await directusFetch<
+    Array<{ slug: string; date_updated?: string | null; published_at?: string | null; noindex?: boolean | null }>
+  >(`/items/blog_posts?${query.toString()}`, {
+    revalidate: 300,
+    tags: ['blog', 'blog-posts'],
+  });
 
-  return Array.isArray(data) ? data.filter((item) => Boolean(item.slug) && !item.noindex) : [];
+  if (!Array.isArray(data)) return [];
+
+  return data
+    .filter((item) => Boolean(item.slug) && !item.noindex)
+    .map((item) => ({
+      slug: item.slug,
+      updatedAt: item.date_updated ?? null,
+      publishedAt: item.published_at ?? null,
+      noindex: item.noindex ?? false,
+    }));
 }
 
 export function formatPersianDate(dateString?: string | null): string {
