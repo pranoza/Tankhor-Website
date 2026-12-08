@@ -2,7 +2,7 @@ import type { BlogCategory, BlogPost, BlogRedirect } from './blogTypes';
 
 const DEFAULT_DIRECTUS_URL = 'https://api.tankhor.com';
 
-const isBuildPhase = () => process.env.NEXT_PHASE === 'phase-production-build';
+export const isBuildPhase = () => process.env.NEXT_PHASE === 'phase-production-build';
 
 interface StaleCacheEntry<T> {
   value: T;
@@ -35,7 +35,6 @@ function getAssetAccessCache(): Map<string, AssetAccessEntry> {
 
 function setStaleValue<T>(key: string, value: T): void {
   const cache = getStaleCache();
-  // Prevent unbounded growth across long-lived processes
   if (cache.size > 500 && !cache.has(key)) {
     const oldestKey = cache.keys().next().value;
     if (oldestKey) cache.delete(oldestKey);
@@ -86,9 +85,10 @@ export function getDirectusAssetUrl(
   return `${baseUrl}/assets/${encodeURIComponent(assetId)}${qs ? `?${qs}` : ''}`;
 }
 
-async function fetchDirectusWithRetry(
+async function fetchWithRetry(
   url: string,
-  init: RequestInit & { next?: { revalidate?: number; tags?: string[] } },
+  headers: Record<string, string>,
+  nextOpts?: { revalidate?: number; tags?: string[] },
   attempts = 2,
   timeoutMs = 8000
 ): Promise<Response> {
@@ -100,14 +100,14 @@ async function fetchDirectusWithRetry(
 
     try {
       const res = await fetch(url, {
-        ...init,
+        headers,
         signal: controller.signal,
+        ...(nextOpts ? { next: nextOpts } : {}),
       });
       clearTimeout(timeoutId);
 
-      // Retry transient upstream errors (429 / 5xx)
       if ((res.status === 429 || res.status >= 500) && attempt < attempts) {
-        await new Promise((r) => setTimeout(r, 350 * attempt));
+        await new Promise((r) => setTimeout(r, 300 * attempt));
         continue;
       }
 
@@ -116,7 +116,7 @@ async function fetchDirectusWithRetry(
       clearTimeout(timeoutId);
       lastError = err;
       if (attempt < attempts) {
-        await new Promise((r) => setTimeout(r, 350 * attempt));
+        await new Promise((r) => setTimeout(r, 300 * attempt));
       }
     }
   }
@@ -124,35 +124,56 @@ async function fetchDirectusWithRetry(
   throw lastError instanceof Error ? lastError : new Error('Directus request failed');
 }
 
-interface DirectusFetchOptions {
-  tags?: string[];
-  revalidate?: number;
-  throwOnError?: boolean;
-  cacheKey?: string;
-}
-
-async function directusFetch<T>(
+/**
+ * Fetches a Directus JSON endpoint with automatic fallback:
+ * If DIRECTUS_TOKEN is configured for assets/another role and returns 401/403
+ * on public blog collections, automatically retries without the token (Public role).
+ */
+async function fetchDirectusJsonResponse(
   path: string,
-  options: DirectusFetchOptions = {}
-): Promise<T | null> {
+  nextOpts?: { revalidate?: number; tags?: string[] }
+): Promise<Response> {
   const baseUrl = getDirectusBaseUrl();
+  const url = `${baseUrl}${path}`;
   const token = process.env.DIRECTUS_TOKEN?.trim();
 
-  const headers: Record<string, string> = {
+  const baseHeaders: Record<string, string> = {
     Accept: 'application/json',
+    'User-Agent': 'Tankhor-Web/1.0',
   };
 
   if (token) {
-    headers.Authorization = `Bearer ${token}`;
+    const authRes = await fetchWithRetry(
+      url,
+      { ...baseHeaders, Authorization: `Bearer ${token}` },
+      nextOpts
+    );
+
+    if (authRes.status !== 401 && authRes.status !== 403) {
+      return authRes;
+    }
+
+    console.warn(
+      `[Directus] Token returned ${authRes.status} for ${path}; retrying with public access.`
+    );
   }
 
+  return fetchWithRetry(url, baseHeaders, nextOpts);
+}
+
+interface DirectusFetchResult<T> {
+  ok: boolean;
+  data: T | null;
+}
+
+async function directusFetchDetailed<T>(
+  path: string,
+  options: { tags?: string[]; revalidate?: number; cacheKey?: string } = {}
+): Promise<DirectusFetchResult<T>> {
   try {
-    const res = await fetchDirectusWithRetry(`${baseUrl}${path}`, {
-      headers,
-      next: {
-        revalidate: options.revalidate ?? 300,
-        tags: options.tags ?? ['blog'],
-      },
+    const res = await fetchDirectusJsonResponse(path, {
+      revalidate: options.revalidate ?? 300,
+      tags: options.tags ?? ['blog'],
     });
 
     if (!res.ok) {
@@ -161,13 +182,12 @@ async function directusFetch<T>(
 
       if (options.cacheKey) {
         const stale = getStaleValue<T>(options.cacheKey);
-        if (stale !== undefined) return stale;
+        if (stale !== undefined) {
+          return { ok: true, data: stale };
+        }
       }
 
-      if (options.throwOnError && !isBuildPhase()) {
-        throw new Error(`Directus GET ${path} failed with ${res.status}`);
-      }
-      return null;
+      return { ok: false, data: null };
     }
 
     const json = await res.json();
@@ -181,26 +201,30 @@ async function directusFetch<T>(
       }
     }
 
-    return data;
+    return { ok: true, data };
   } catch (err) {
     console.error(`[Directus] GET ${path} error:`, err instanceof Error ? err.message : String(err));
 
     if (options.cacheKey) {
       const stale = getStaleValue<T>(options.cacheKey);
-      if (stale !== undefined) return stale;
+      if (stale !== undefined) {
+        return { ok: true, data: stale };
+      }
     }
 
-    if (options.throwOnError && !isBuildPhase()) {
-      throw err instanceof Error ? err : new Error(`Directus GET ${path} failed`);
-    }
-    return null;
+    return { ok: false, data: null };
   }
 }
 
-// Use wildcard field selection so missing or restricted optional fields (e.g. cover_image_alt)
-// never cause Directus to reject the entire request with 403 FORBIDDEN.
-const POST_LIST_FIELDS = '*,category.*,author.*';
-const POST_DETAIL_FIELDS = '*,category.*,author.*';
+async function directusFetch<T>(
+  path: string,
+  options: { tags?: string[]; revalidate?: number; cacheKey?: string } = {}
+): Promise<T | null> {
+  const result = await directusFetchDetailed<T>(path, options);
+  return result.data;
+}
+
+const POST_FIELD_CANDIDATES = ['*,category.*,author.*', '*,category.*', '*'] as const;
 
 export interface GetBlogPostsParams {
   page?: number;
@@ -215,6 +239,7 @@ export interface PaginatedBlogPosts {
   page: number;
   limit: number;
   totalPages: number;
+  isError?: boolean;
 }
 
 export async function getPublishedBlogPosts(
@@ -223,50 +248,48 @@ export async function getPublishedBlogPosts(
   const page = Math.max(1, params.page ?? 1);
   const limit = Math.min(50, Math.max(1, params.limit ?? 9));
   const offset = (page - 1) * limit;
-
-  const query = new URLSearchParams();
-  query.set('fields', POST_LIST_FIELDS);
-  query.set('filter[status][_eq]', 'published');
-  query.set('sort', '-is_featured,-published_at');
-  query.set('limit', String(limit));
-  query.set('offset', String(offset));
-  query.set('meta', 'filter_count');
-
-  if (params.categorySlug) {
-    query.set('filter[category][slug][_eq]', params.categorySlug);
-  }
-
-  if (params.searchQuery && params.searchQuery.trim()) {
-    query.set('search', params.searchQuery.trim());
-  }
-
-  const baseUrl = getDirectusBaseUrl();
-  const token = process.env.DIRECTUS_TOKEN?.trim();
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
-
   const cacheKey = `posts:${page}:${limit}:${params.categorySlug || ''}:${params.searchQuery?.trim() || ''}`;
 
   try {
-    const res = await fetchDirectusWithRetry(`${baseUrl}/items/blog_posts?${query.toString()}`, {
-      headers,
-      next: {
+    let res: Response | null = null;
+
+    for (const fields of POST_FIELD_CANDIDATES) {
+      const query = new URLSearchParams();
+      query.set('fields', fields);
+      query.set('filter[status][_eq]', 'published');
+      query.set('sort', '-is_featured,-published_at');
+      query.set('limit', String(limit));
+      query.set('offset', String(offset));
+      query.set('meta', 'filter_count');
+
+      if (params.categorySlug) {
+        query.set('filter[category][slug][_eq]', params.categorySlug);
+      }
+
+      if (params.searchQuery && params.searchQuery.trim()) {
+        query.set('search', params.searchQuery.trim());
+      }
+
+      const candidateRes = await fetchDirectusJsonResponse(`/items/blog_posts?${query.toString()}`, {
         revalidate: 300,
         tags: ['blog', 'blog-posts'],
-      },
-    });
+      });
 
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      console.error(`[Directus] GET /items/blog_posts failed with ${res.status}: ${errText.slice(0, 300)}`);
+      res = candidateRes;
+      if (candidateRes.status !== 403) {
+        break;
+      }
+    }
+
+    if (!res || !res.ok) {
+      const status = res?.status ?? 500;
+      const errText = res ? await res.text().catch(() => '') : '';
+      console.error(`[Directus] GET /items/blog_posts failed with ${status}: ${errText.slice(0, 300)}`);
 
       const stale = getStaleValue<PaginatedBlogPosts>(cacheKey);
       if (stale) return stale;
 
-      if (!isBuildPhase()) {
-        throw new Error(`Directus GET /items/blog_posts failed with ${res.status}`);
-      }
-      return { posts: [], total: 0, page, limit, totalPages: 1 };
+      return { posts: [], total: 0, page, limit, totalPages: 1, isError: !isBuildPhase() };
     }
 
     const json = await res.json();
@@ -275,7 +298,7 @@ export async function getPublishedBlogPosts(
     const total = Number(json?.meta?.filter_count ?? posts.length);
     const totalPages = Math.max(1, Math.ceil(total / limit));
 
-    const result: PaginatedBlogPosts = { posts, total, page, limit, totalPages };
+    const result: PaginatedBlogPosts = { posts, total, page, limit, totalPages, isError: false };
     setStaleValue(cacheKey, result);
     return result;
   } catch (err) {
@@ -284,36 +307,71 @@ export async function getPublishedBlogPosts(
     const stale = getStaleValue<PaginatedBlogPosts>(cacheKey);
     if (stale) return stale;
 
-    if (!isBuildPhase()) {
-      throw err instanceof Error ? err : new Error('Directus GET /items/blog_posts failed');
+    return { posts: [], total: 0, page, limit, totalPages: 1, isError: !isBuildPhase() };
+  }
+}
+
+export type BlogPostLookupResult =
+  | { status: 'ok'; post: BlogPost }
+  | { status: 'not_found' }
+  | { status: 'error' };
+
+export async function getBlogPostBySlugResult(rawSlug: string): Promise<BlogPostLookupResult> {
+  const slug = rawSlug?.trim();
+  if (!slug) return { status: 'not_found' };
+
+  const cacheKey = `post:${slug}`;
+
+  try {
+    let res: Response | null = null;
+
+    for (const fields of POST_FIELD_CANDIDATES) {
+      const query = new URLSearchParams();
+      query.set('fields', fields);
+      query.set('filter[slug][_eq]', slug);
+      query.set('filter[status][_eq]', 'published');
+      query.set('limit', '1');
+
+      const candidateRes = await fetchDirectusJsonResponse(`/items/blog_posts?${query.toString()}`, {
+        revalidate: 300,
+        tags: ['blog', 'blog-posts', `blog-post-${slug}`],
+      });
+
+      res = candidateRes;
+      if (candidateRes.status !== 403) {
+        break;
+      }
     }
-    return { posts: [], total: 0, page, limit, totalPages: 1 };
+
+    if (!res || !res.ok) {
+      const stale = getStaleValue<BlogPost>(cacheKey);
+      if (stale) return { status: 'ok', post: stale };
+      return { status: 'error' };
+    }
+
+    const json = await res.json();
+    const data = Array.isArray(json?.data) ? (json.data as BlogPost[]) : [];
+
+    if (data.length === 0) {
+      getStaleCache().delete(cacheKey);
+      return { status: 'not_found' };
+    }
+
+    const sanitized = await sanitizePostsAssets([data[0]]);
+    const post = sanitized[0] ?? data[0];
+    setStaleValue(cacheKey, post);
+    return { status: 'ok', post };
+  } catch (err) {
+    console.error(`[Directus] getBlogPostBySlug(${slug}) error:`, err instanceof Error ? err.message : String(err));
+    const stale = getStaleValue<BlogPost>(cacheKey);
+    if (stale) return { status: 'ok', post: stale };
+    return { status: 'error' };
   }
 }
 
 export async function getBlogPostBySlug(rawSlug: string): Promise<BlogPost | null> {
-  const slug = rawSlug?.trim();
-  if (!slug) return null;
-
-  const query = new URLSearchParams();
-  query.set('fields', POST_DETAIL_FIELDS);
-  query.set('filter[slug][_eq]', slug);
-  query.set('filter[status][_eq]', 'published');
-  query.set('limit', '1');
-
-  const data = await directusFetch<BlogPost[]>(`/items/blog_posts?${query.toString()}`, {
-    revalidate: 300,
-    tags: ['blog', 'blog-posts', `blog-post-${slug}`],
-    throwOnError: true,
-    cacheKey: `post:${slug}`,
-  });
-
-  if (!data || !Array.isArray(data) || data.length === 0) {
-    return null;
-  }
-
-  const sanitized = await sanitizePostsAssets([data[0]]);
-  return sanitized[0] ?? data[0];
+  const res = await getBlogPostBySlugResult(rawSlug);
+  return res.status === 'ok' ? res.post : null;
 }
 
 export async function getRelatedBlogPosts(
@@ -322,7 +380,7 @@ export async function getRelatedBlogPosts(
   limit = 3
 ): Promise<BlogPost[]> {
   const query = new URLSearchParams();
-  query.set('fields', POST_LIST_FIELDS);
+  query.set('fields', POST_FIELD_CANDIDATES[0]);
   query.set('filter[status][_eq]', 'published');
   query.set('filter[slug][_neq]', currentSlug);
   query.set('sort', '-published_at');
@@ -341,10 +399,9 @@ export async function getRelatedBlogPosts(
     return sanitizePostsAssets(primary);
   }
 
-  // Fill remaining slots with latest posts from other categories if needed
   if (categorySlug) {
     const fallbackQuery = new URLSearchParams();
-    fallbackQuery.set('fields', POST_LIST_FIELDS);
+    fallbackQuery.set('fields', POST_FIELD_CANDIDATES[0]);
     fallbackQuery.set('filter[status][_eq]', 'published');
     fallbackQuery.set('filter[slug][_neq]', currentSlug);
     fallbackQuery.set('sort', '-published_at');
@@ -402,7 +459,6 @@ export async function isDirectusAssetAccessible(
 
   if (!assetId) return false;
 
-  // Check in-memory TTL cache so asset checks never shrink route-level ISR revalidate
   const assetCache = getAssetAccessCache();
   const cached = assetCache.get(assetId);
   if (cached && cached.expiresAt > Date.now()) {
@@ -424,7 +480,10 @@ export async function isDirectusAssetAccessible(
       method: 'HEAD',
       headers,
       signal: controller.signal,
-      cache: 'no-store',
+      next: {
+        revalidate: 300,
+        tags: ['blog'],
+      },
     });
 
     clearTimeout(timeoutId);
@@ -518,27 +577,40 @@ export async function getBlogCategories(): Promise<BlogCategory[]> {
   return Array.isArray(data) ? data : [];
 }
 
-export async function getBlogCategoryBySlug(rawSlug: string): Promise<BlogCategory | null> {
+export type BlogCategoryLookupResult =
+  | { status: 'ok'; category: BlogCategory }
+  | { status: 'not_found' }
+  | { status: 'error' };
+
+export async function getBlogCategoryBySlugResult(rawSlug: string): Promise<BlogCategoryLookupResult> {
   const slug = rawSlug?.trim();
-  if (!slug) return null;
+  if (!slug) return { status: 'not_found' };
 
   const query = new URLSearchParams();
   query.set('fields', '*');
   query.set('filter[slug][_eq]', slug);
   query.set('limit', '1');
 
-  const data = await directusFetch<BlogCategory[]>(`/items/blog_categories?${query.toString()}`, {
+  const res = await directusFetchDetailed<BlogCategory[]>(`/items/blog_categories?${query.toString()}`, {
     revalidate: 600,
     tags: ['blog', 'blog-categories'],
-    throwOnError: true,
     cacheKey: `category:${slug}`,
   });
 
-  if (!data || !Array.isArray(data) || data.length === 0) {
-    return null;
+  if (!res.ok) {
+    return { status: 'error' };
   }
 
-  return data[0];
+  if (!res.data || !Array.isArray(res.data) || res.data.length === 0) {
+    return { status: 'not_found' };
+  }
+
+  return { status: 'ok', category: res.data[0] };
+}
+
+export async function getBlogCategoryBySlug(rawSlug: string): Promise<BlogCategory | null> {
+  const res = await getBlogCategoryBySlugResult(rawSlug);
+  return res.status === 'ok' ? res.category : null;
 }
 
 export async function getBlogRedirectByOldSlug(rawOldSlug: string): Promise<BlogRedirect | null> {

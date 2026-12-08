@@ -10,6 +10,7 @@ interface BlogPostsExplorerProps {
   posts: BlogPost[];
   categories: BlogCategory[];
   activeCategorySlug?: string;
+  fetchError?: boolean;
 }
 
 const POSTS_PER_PAGE = 9;
@@ -18,6 +19,7 @@ export default function BlogPostsExplorer({
   posts,
   categories,
   activeCategorySlug,
+  fetchError = false,
 }: BlogPostsExplorerProps) {
   const [query, setQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -165,12 +167,18 @@ export default function BlogPostsExplorer({
           </div>
           <div className="space-y-2 max-w-md mx-auto">
             <h2 className="text-lg font-bold text-neutral-900 dark:text-white">
-              {normalizedQuery ? 'مقاله‌ای مطابق با جستجوی شما پیدا نشد' : 'هنوز مقاله‌ای منتشر نشده است'}
+              {normalizedQuery
+                ? 'مقاله‌ای مطابق با جستجوی شما پیدا نشد'
+                : fetchError
+                  ? 'دریافت موقت مقالات با تاخیر مواجه شد'
+                  : 'هنوز مقاله‌ای منتشر نشده است'}
             </h2>
             <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
               {normalizedQuery
                 ? 'کلیدواژه دیگری را امتحان کنید یا به فهرست کامل مقالات برگردید.'
-                : 'پس از انتشار اولین مقاله با وضعیت published در دایرکتوس، مطالب به‌صورت خودکار در این بخش نمایش داده می‌شوند.'}
+                : fetchError
+                  ? 'ارتباط با سرور مقالات موقتاً برقرار نشد. لطفاً چند لحظه بعد صفحه را دوباره بارگذاری کنید.'
+                  : 'پس از انتشار اولین مقاله با وضعیت published در دایرکتوس، مطالب به‌صورت خودکار در این بخش نمایش داده می‌شوند.'}
             </p>
           </div>
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
@@ -181,6 +189,14 @@ export default function BlogPostsExplorer({
                 className="px-5 py-2.5 rounded-xl bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 text-xs font-bold transition-colors cursor-pointer"
               >
                 پاک کردن جستجو
+              </button>
+            ) : fetchError ? (
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-5 py-2.5 rounded-xl bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 text-xs font-bold transition-colors cursor-pointer"
+              >
+                بارگذاری مجدد صفحه
               </button>
             ) : activeCategorySlug ? (
               <Link

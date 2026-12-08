@@ -12,6 +12,7 @@ interface BlogIndexViewProps {
   categories: BlogCategory[];
   total: number;
   activeCategory?: BlogCategory | null;
+  fetchError?: boolean;
 }
 
 export default function BlogIndexView({
@@ -19,6 +20,7 @@ export default function BlogIndexView({
   categories,
   total,
   activeCategory,
+  fetchError = false,
 }: BlogIndexViewProps) {
   return (
     <>
@@ -74,6 +76,7 @@ export default function BlogIndexView({
             posts={posts}
             categories={categories}
             activeCategorySlug={activeCategory?.slug}
+            fetchError={fetchError}
           />
         </section>
 

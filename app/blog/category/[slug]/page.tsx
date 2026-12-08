@@ -1,11 +1,16 @@
 import React from 'react';
 import type { Metadata } from 'next';
+import Link from 'next/link';
+import { unstable_noStore as noStore } from 'next/cache';
 import { notFound } from 'next/navigation';
+import Navbar from '@/components/Navbar';
+import Footer from '@/components/Footer';
 import BlogIndexView from '@/components/blog/BlogIndexView';
 import {
   getBlogCategories,
-  getBlogCategoryBySlug,
+  getBlogCategoryBySlugResult,
   getPublishedBlogPosts,
+  isBuildPhase,
 } from '@/lib/directus';
 
 export const revalidate = 300;
@@ -32,8 +37,19 @@ export async function generateMetadata({ params }: CategoryPageProps): Promise<M
   const { slug: rawSlug } = await params;
   const slug = safeDecodeSlug(rawSlug);
   const categories = await getBlogCategories();
-  const category =
-    categories.find((cat) => cat.slug === slug) ?? (await getBlogCategoryBySlug(slug));
+  let category = categories.find((cat) => cat.slug === slug) ?? null;
+  if (!category) {
+    const res = await getBlogCategoryBySlugResult(slug);
+    if (res.status === 'error') {
+      return {
+        title: 'بلاگ تخصصی تنخور',
+        robots: { index: false, follow: true },
+      };
+    }
+    if (res.status === 'ok') {
+      category = res.category;
+    }
+  }
 
   if (!category) {
     return {
@@ -87,15 +103,64 @@ export default async function BlogCategoryPage({ params }: CategoryPageProps) {
   ]);
 
   let category = categories.find((cat) => cat.slug === slug) ?? null;
+  let categoryFetchError = false;
+
   if (!category) {
-    category = await getBlogCategoryBySlug(slug);
+    const res = await getBlogCategoryBySlugResult(slug);
+    if (res.status === 'ok') {
+      category = res.category;
+    } else if (res.status === 'error') {
+      categoryFetchError = true;
+    }
   }
+
   if (!category && postsResult.posts[0]?.category?.slug === slug) {
     category = postsResult.posts[0].category;
+    categoryFetchError = false;
+  }
+
+  if (!category && (categoryFetchError || postsResult.isError)) {
+    if (!isBuildPhase()) {
+      noStore();
+    }
+    return (
+      <>
+        <Navbar />
+        <main className="min-h-[75vh] bg-white dark:bg-[#0a0a0a] text-neutral-900 dark:text-neutral-100 flex items-center justify-center px-4 pt-28 pb-16">
+          <div className="max-w-md w-full p-8 rounded-2xl bg-neutral-50 dark:bg-neutral-900/60 border border-neutral-200 dark:border-neutral-800 text-center space-y-5">
+            <h1 className="text-xl font-extrabold text-neutral-900 dark:text-white">
+              بارگذاری موقت دسته‌بندی با تاخیر مواجه شد
+            </h1>
+            <p className="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
+              ارتباط با سرور مقالات موقتاً برقرار نشد. لطفاً دوباره تلاش کنید.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <Link
+                href={`/blog/category/${encodeURIComponent(slug)}`}
+                className="px-5 py-2.5 rounded-xl bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 text-xs font-bold hover:opacity-90 transition-opacity"
+              >
+                تلاش مجدد
+              </Link>
+              <Link
+                href="/blog"
+                className="px-5 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 text-xs font-semibold hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+              >
+                بازگشت به بلاگ
+              </Link>
+            </div>
+          </div>
+        </main>
+        <Footer />
+      </>
+    );
   }
 
   if (!category) {
     notFound();
+  }
+
+  if (postsResult.isError && !isBuildPhase()) {
+    noStore();
   }
 
   const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://tankhor.com').replace(/\/$/, '');
@@ -151,6 +216,7 @@ export default async function BlogCategoryPage({ params }: CategoryPageProps) {
         categories={categories}
         total={postsResult.total}
         activeCategory={category}
+        fetchError={Boolean(postsResult.isError)}
       />
     </>
   );

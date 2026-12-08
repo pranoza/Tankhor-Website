@@ -1,7 +1,8 @@
 import React from 'react';
 import type { Metadata } from 'next';
+import { unstable_noStore as noStore } from 'next/cache';
 import BlogIndexView from '@/components/blog/BlogIndexView';
-import { getBlogCategories, getPublishedBlogPosts } from '@/lib/directus';
+import { getBlogCategories, getPublishedBlogPosts, isBuildPhase } from '@/lib/directus';
 
 export const revalidate = 300;
 
@@ -52,6 +53,10 @@ export default async function BlogPage() {
     }),
     getBlogCategories(),
   ]);
+
+  if (postsResult.isError && !isBuildPhase()) {
+    noStore();
+  }
 
   const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://tankhor.com').replace(/\/$/, '');
 
@@ -108,6 +113,7 @@ export default async function BlogPage() {
         posts={postsResult.posts}
         categories={categories}
         total={postsResult.total}
+        fetchError={Boolean(postsResult.isError)}
       />
     </>
   );
