@@ -107,6 +107,7 @@ export default function BlogPostsExplorer({
               <Link
                 key={cat.id}
                 href={`/blog/category/${cat.slug}`}
+                prefetch={false}
                 className={`px-3.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                   isActive
                     ? 'bg-neutral-900 dark:bg-white text-white dark:text-neutral-950 font-semibold'

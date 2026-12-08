@@ -17,9 +17,9 @@ interface CategoryPageProps {
 
 function safeDecodeSlug(raw: string): string {
   try {
-    return decodeURIComponent(raw);
+    return decodeURIComponent(raw).trim();
   } catch {
-    return raw;
+    return raw.trim();
   }
 }
 
@@ -31,7 +31,9 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: CategoryPageProps): Promise<Metadata> {
   const { slug: rawSlug } = await params;
   const slug = safeDecodeSlug(rawSlug);
-  const category = await getBlogCategoryBySlug(slug);
+  const categories = await getBlogCategories();
+  const category =
+    categories.find((cat) => cat.slug === slug) ?? (await getBlogCategoryBySlug(slug));
 
   if (!category) {
     return {
@@ -75,8 +77,7 @@ export default async function BlogCategoryPage({ params }: CategoryPageProps) {
   const { slug: rawSlug } = await params;
   const slug = safeDecodeSlug(rawSlug);
 
-  const [category, categories, postsResult] = await Promise.all([
-    getBlogCategoryBySlug(slug),
+  const [categories, postsResult] = await Promise.all([
     getBlogCategories(),
     getPublishedBlogPosts({
       page: 1,
@@ -84,6 +85,14 @@ export default async function BlogCategoryPage({ params }: CategoryPageProps) {
       categorySlug: slug,
     }),
   ]);
+
+  let category = categories.find((cat) => cat.slug === slug) ?? null;
+  if (!category) {
+    category = await getBlogCategoryBySlug(slug);
+  }
+  if (!category && postsResult.posts[0]?.category?.slug === slug) {
+    category = postsResult.posts[0].category;
+  }
 
   if (!category) {
     notFound();

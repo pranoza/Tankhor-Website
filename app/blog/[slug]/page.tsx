@@ -37,9 +37,9 @@ export async function generateStaticParams() {
 
 function safeDecodeSlug(raw: string): string {
   try {
-    return decodeURIComponent(raw);
+    return decodeURIComponent(raw).trim();
   } catch {
-    return raw;
+    return raw.trim();
   }
 }
 
